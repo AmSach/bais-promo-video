@@ -64,7 +64,7 @@ export const TextBlock: React.FC<TextBlockProps> = ({
         width: 510,
         padding: "20px 24px",
         borderRadius: 18,
-        backgroundColor: "rgba(9, 12, 18, 0.86)",
+        backgroundColor: "rgba(9, 12, 18, 0.93)",
         backdropFilter: "blur(22px)",
         WebkitBackdropFilter: "blur(22px)",
         border: `1px solid ${palette.border}`,

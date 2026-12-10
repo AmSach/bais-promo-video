@@ -329,7 +329,7 @@ const PullAwayFinaleScene: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const pullProgress = interpolate(frame, [0, 320], [0, 1], {
+  const pullProgress = interpolate(frame, [0, 240], [0.68, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -344,10 +344,10 @@ const PullAwayFinaleScene: React.FC = () => {
   });
 
   const deckCards = [
-    { src: "shots/02_whatif_spam.png", x: -740, z: -260, rotY: 26, y: 40 },
-    { src: "shots/01_deal_brief.png", x: -250, z: 40, rotY: 9, y: -15 },
-    { src: "shots/03_custom_csv_xray.png", x: 250, z: 40, rotY: -9, y: -15 },
-    { src: "shots/04_quality_proof.png", x: 740, z: -260, rotY: -26, y: 40 },
+    { src: "shots/02_whatif_spam.png", x: -930, z: -220, rotY: 22, y: 36 },
+    { src: "shots/01_deal_brief.png", x: -320, z: 30, rotY: 7, y: -12 },
+    { src: "shots/03_custom_csv_xray.png", x: 320, z: 30, rotY: -7, y: -12 },
+    { src: "shots/04_quality_proof.png", x: 930, z: -220, rotY: -22, y: 36 },
   ];
 
   return (
@@ -381,7 +381,7 @@ const PullAwayFinaleScene: React.FC = () => {
                 transform: `translate3d(${card.x * pullProgress}px, ${card.y + Math.sin((frame + index * 30) * 0.02) * 8}px, ${card.z * pullProgress}px) rotateY(${card.rotY * pullProgress}deg)`,
               }}
             >
-              <DeviceFrame title="BAIS Studio" width={640}>
+              <DeviceFrame title="BAIS Studio" width={540}>
                 <Img src={staticFile(card.src)} style={shotStyle} />
               </DeviceFrame>
             </div>
