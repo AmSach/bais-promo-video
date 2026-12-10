@@ -335,7 +335,7 @@ const DealBriefScene: React.FC = () => {
                 width: 47.4,
                 height: 8.8,
                 color: "#34d399",
-                label: "Live Work Trace: 4 Stages in 251.3 ms",
+                label: "Live Work Trace: 4 Stages in 197.0 ms",
               },
               {
                 startFrame: 710,

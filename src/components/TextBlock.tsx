@@ -59,8 +59,8 @@ export const TextBlock: React.FC<TextBlockProps> = ({
 
   const coords: React.CSSProperties = {
     position: "absolute",
-    ...(position.includes("bottom") ? { bottom: 52 } : { top: 52 }),
-    ...(position.includes("left") ? { left: 60 } : { right: 60 }),
+    ...(position.includes("bottom") ? { bottom: 138 } : { top: 44 }),
+    ...(position.includes("left") ? { left: 56 } : { right: 56 }),
   };
 
   return (
