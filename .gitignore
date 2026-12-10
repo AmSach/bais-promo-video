@@ -1,0 +1,7 @@
+node_modules/
+.remotion/
+dist/
+build/
+out/*.mp4
+out/frames/
+*.log
