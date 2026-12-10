@@ -1,5 +1,6 @@
 import React from "react";
 import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { BODY_FONT, DISPLAY_FONT, MONO_FONT } from "../fonts";
 
 export interface TextBlockProps {
   readonly badge: string;
@@ -64,12 +65,12 @@ export const TextBlock: React.FC<TextBlockProps> = ({
         width: 510,
         padding: "20px 24px",
         borderRadius: 18,
-        backgroundColor: "rgba(9, 12, 18, 0.93)",
-        backdropFilter: "blur(22px)",
-        WebkitBackdropFilter: "blur(22px)",
+        backgroundColor: "rgba(7, 10, 17, 0.94)",
+        backdropFilter: "blur(24px)",
+        WebkitBackdropFilter: "blur(24px)",
         border: `1px solid ${palette.border}`,
-        boxShadow: "0 24px 60px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
-        fontFamily: "Inter, Segoe UI, system-ui, sans-serif",
+        boxShadow: "0 24px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
+        fontFamily: BODY_FONT,
         opacity,
         transform: `translate3d(0, ${offsetY}px, 0)`,
         zIndex: 30,
@@ -89,6 +90,7 @@ export const TextBlock: React.FC<TextBlockProps> = ({
         <span style={{ width: 7, height: 7, borderRadius: "50%", backgroundColor: palette.dot }} />
         <span
           style={{
+            fontFamily: MONO_FONT,
             fontSize: 12,
             fontWeight: 700,
             letterSpacing: "0.07em",
@@ -101,10 +103,11 @@ export const TextBlock: React.FC<TextBlockProps> = ({
       </div>
       <div
         style={{
-          fontSize: 25,
-          fontWeight: 750,
-          lineHeight: 1.2,
-          letterSpacing: "-0.02em",
+          fontFamily: DISPLAY_FONT,
+          fontSize: 26,
+          fontWeight: 700,
+          lineHeight: 1.18,
+          letterSpacing: "-0.025em",
           color: "#f8fafc",
           marginBottom: 8,
         }}
@@ -113,8 +116,9 @@ export const TextBlock: React.FC<TextBlockProps> = ({
       </div>
       <div
         style={{
+          fontFamily: BODY_FONT,
           fontSize: 16,
-          lineHeight: 1.48,
+          lineHeight: 1.5,
           color: "#cbd5e1",
         }}
       >

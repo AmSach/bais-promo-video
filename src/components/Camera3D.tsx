@@ -1,5 +1,6 @@
 import React from "react";
 import { Easing, interpolate, useCurrentFrame } from "remotion";
+import { BODY_FONT, MONO_FONT } from "../fonts";
 
 export interface CameraKeyframe {
   readonly frame: number;
@@ -16,6 +17,33 @@ export interface Camera3DProps {
   readonly keyframes: readonly CameraKeyframe[];
   readonly children: React.ReactNode;
 }
+
+export const focusCameraAt = (
+  frame: number,
+  cxPct: number,
+  cyPct: number,
+  scale: number,
+  rotateX: number,
+  rotateY: number,
+  rotateZ = 0,
+  offsetX = 0,
+  offsetY = 0,
+  frameWidth = 1480,
+): CameraKeyframe => {
+  const frameHeight = Math.round((frameWidth * 1080) / 1920);
+  const dx = ((cxPct - 50) / 100) * frameWidth;
+  const dy = ((cyPct - 50) / 100) * frameHeight;
+  return {
+    frame,
+    x: Math.round(-scale * dx + offsetX),
+    y: Math.round(-scale * dy + offsetY),
+    z: 0,
+    rotateX,
+    rotateY,
+    rotateZ,
+    scale,
+  };
+};
 
 const sampleChannel = (
   frame: number,
@@ -93,7 +121,7 @@ export const DeviceFrame: React.FC<{
           justifyContent: "space-between",
           background: "linear-gradient(180deg, rgba(28, 32, 44, 0.96), rgba(16, 18, 26, 0.96))",
           borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
-          fontFamily: "Inter, Segoe UI, system-ui, sans-serif",
+          fontFamily: BODY_FONT,
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -104,7 +132,7 @@ export const DeviceFrame: React.FC<{
         <div style={{ fontSize: 12, fontWeight: 600, color: "#cbd5e1", letterSpacing: "0.02em" }}>
           {title}
         </div>
-        <div style={{ fontSize: 11, color: "#34d399", fontWeight: 600 }}>LIVE</div>
+        <div style={{ fontSize: 11, color: "#34d399", fontWeight: 700, fontFamily: MONO_FONT }}>LIVE</div>
       </div>
       <div style={{ width, height, position: "relative", overflow: "hidden" }}>
         {children}
