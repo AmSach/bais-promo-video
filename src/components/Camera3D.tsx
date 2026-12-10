@@ -2,72 +2,90 @@ import React from "react";
 import { Easing, interpolate, useCurrentFrame } from "remotion";
 import { BODY_FONT, MONO_FONT } from "../fonts";
 
-export interface CameraKeyframe {
+export interface CameraRigKeyframe {
   readonly frame: number;
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
+  readonly cx: number;
+  readonly cy: number;
+  readonly scale: number;
   readonly rotateX: number;
   readonly rotateY: number;
   readonly rotateZ?: number;
-  readonly scale: number;
+  readonly offsetX?: number;
+  readonly offsetY?: number;
 }
 
 export interface Camera3DProps {
-  readonly keyframes: readonly CameraKeyframe[];
+  readonly keyframes: readonly CameraRigKeyframe[];
+  readonly clickFrames?: readonly number[];
+  readonly frameWidth?: number;
   readonly children: React.ReactNode;
 }
 
-export const focusCameraAt = (
-  frame: number,
-  cxPct: number,
-  cyPct: number,
-  scale: number,
-  rotateX: number,
-  rotateY: number,
-  rotateZ = 0,
-  offsetX = 0,
-  offsetY = 0,
-  frameWidth = 1480,
-): CameraKeyframe => {
-  const frameHeight = Math.round((frameWidth * 1080) / 1920);
-  const dx = ((cxPct - 50) / 100) * frameWidth;
-  const dy = ((cyPct - 50) / 100) * frameHeight;
-  return {
-    frame,
-    x: Math.round(-scale * dx + offsetX),
-    y: Math.round(-scale * dy + offsetY),
-    z: 0,
-    rotateX,
-    rotateY,
-    rotateZ,
-    scale,
-  };
-};
+const EASE_IN_OUT_CUBIC = Easing.bezier(0.65, 0, 0.35, 1);
 
-const sampleChannel = (
+const sampleWithEase = (
   frame: number,
   frames: number[],
   values: number[],
+  perceptualScale = false,
 ): number => {
+  if (frames.length === 1) {
+    return values[0];
+  }
+  const easings = new Array(frames.length - 1).fill(EASE_IN_OUT_CUBIC);
+  if (perceptualScale) {
+    return interpolate(frame, frames, values, {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: easings,
+      output: "perceptual-scale",
+    });
+  }
   return interpolate(frame, frames, values, {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
-    easing: Easing.bezier(0.22, 1, 0.36, 1),
+    easing: easings,
   });
 };
 
-export const Camera3D: React.FC<Camera3DProps> = ({ keyframes, children }) => {
+export const Camera3D: React.FC<Camera3DProps> = ({
+  keyframes,
+  clickFrames = [],
+  frameWidth = 1480,
+  children,
+}) => {
   const frame = useCurrentFrame();
+  const frameHeight = Math.round((frameWidth * 1080) / 1920);
   const frames = keyframes.map((item) => item.frame);
 
-  const tx = sampleChannel(frame, frames, keyframes.map((item) => item.x));
-  const ty = sampleChannel(frame, frames, keyframes.map((item) => item.y));
-  const tz = sampleChannel(frame, frames, keyframes.map((item) => item.z));
-  const rx = sampleChannel(frame, frames, keyframes.map((item) => item.rotateX));
-  const ry = sampleChannel(frame, frames, keyframes.map((item) => item.rotateY));
-  const rz = sampleChannel(frame, frames, keyframes.map((item) => item.rotateZ ?? 0));
-  const scale = sampleChannel(frame, frames, keyframes.map((item) => item.scale));
+  const cx = sampleWithEase(frame, frames, keyframes.map((item) => item.cx));
+  const cy = sampleWithEase(frame, frames, keyframes.map((item) => item.cy));
+  const baseScale = sampleWithEase(frame, frames, keyframes.map((item) => item.scale), true);
+  const rx = sampleWithEase(frame, frames, keyframes.map((item) => item.rotateX));
+  const ry = sampleWithEase(frame, frames, keyframes.map((item) => item.rotateY));
+  const rz = sampleWithEase(frame, frames, keyframes.map((item) => item.rotateZ ?? 0));
+  const offX = sampleWithEase(frame, frames, keyframes.map((item) => item.offsetX ?? 0));
+  const offY = sampleWithEase(frame, frames, keyframes.map((item) => item.offsetY ?? 0));
+
+  // Match-cut click rebound: subtle 1.5% scale settle right after a click lands
+  let clickRebound = 1;
+  for (const cf of clickFrames) {
+    const dt = frame - cf;
+    if (dt >= -3 && dt <= 18) {
+      const r = interpolate(dt, [-3, 0, 5, 18], [1, 0.986, 1.018, 1], {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+        easing: Easing.bezier(0.16, 1, 0.3, 1),
+      });
+      clickRebound *= r;
+    }
+  }
+
+  const finalScale = baseScale * clickRebound;
+  const dx = ((cx - 50) / 100) * frameWidth;
+  const dy = ((cy - 50) / 100) * frameHeight;
+  const tx = -finalScale * dx + offX;
+  const ty = -finalScale * dy + offY;
 
   return (
     <div
@@ -77,14 +95,14 @@ export const Camera3D: React.FC<Camera3DProps> = ({ keyframes, children }) => {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        perspective: "1900px",
+        perspective: "2000px",
         perspectiveOrigin: "50% 50%",
       }}
     >
       <div
         style={{
           transformStyle: "preserve-3d",
-          transform: `translate3d(${tx}px, ${ty}px, ${tz}px) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg) scale(${scale})`,
+          transform: `translate3d(${tx}px, ${ty}px, 0px) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg) scale(${finalScale})`,
           willChange: "transform",
         }}
       >

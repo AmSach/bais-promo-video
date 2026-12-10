@@ -1,5 +1,5 @@
 import React from "react";
-import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Easing, interpolate, useCurrentFrame } from "remotion";
 import { BODY_FONT, DISPLAY_FONT, MONO_FONT } from "../fonts";
 
 export interface TextBlockProps {
@@ -18,6 +18,9 @@ const TONE_MAP = {
   indigo: { dot: "#818cf8", border: "rgba(129, 140, 248, 0.45)", badgeBg: "rgba(129, 140, 248, 0.16)" },
 };
 
+const EASE_OUT_EXPO = Easing.bezier(0.16, 1, 0.3, 1);
+const EASE_IN_CUBIC = Easing.bezier(0.32, 0, 0.67, 0);
+
 export const TextBlock: React.FC<TextBlockProps> = ({
   badge,
   title,
@@ -28,41 +31,43 @@ export const TextBlock: React.FC<TextBlockProps> = ({
   tone = "emerald",
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
 
-  const enterProgress = spring({
-    frame: frame - startFrame,
-    fps,
-    config: { damping: 20, stiffness: 130, mass: 0.9 },
-  });
-
-  const exitOpacity = interpolate(frame, [endFrame - 18, endFrame], [1, 0], {
+  // Long-tailed expo.out entrance (22 frames), crisp 45% shorter exit (12 frames)
+  const enterT = interpolate(frame, [startFrame, startFrame + 22], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
+    easing: EASE_OUT_EXPO,
+  });
+  const exitT = interpolate(frame, [endFrame - 12, endFrame], [0, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: EASE_IN_CUBIC,
   });
 
   const opacity = Math.min(
-    interpolate(frame, [startFrame, startFrame + 16], [0, 1], {
-      extrapolateLeft: "clamp",
-      extrapolateRight: "clamp",
-    }),
-    exitOpacity,
+    interpolate(enterT, [0, 0.65], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
+    1 - exitT,
   );
+  if (opacity <= 0.01) {
+    return null;
+  }
 
-  const offsetY = interpolate(enterProgress, [0, 1], [28, 0]);
+  const blurPx = (1 - enterT) * 6 + exitT * 6;
+  const scale = interpolate(enterT, [0, 1], [0.96, 1]) - exitT * 0.03;
+  const translateY = interpolate(enterT, [0, 1], [18, 0]) - exitT * 10;
   const palette = TONE_MAP[tone];
 
   const coords: React.CSSProperties = {
     position: "absolute",
-    ...(position.includes("bottom") ? { bottom: 54 } : { top: 54 }),
-    ...(position.includes("left") ? { left: 64 } : { right: 64 }),
+    ...(position.includes("bottom") ? { bottom: 52 } : { top: 52 }),
+    ...(position.includes("left") ? { left: 60 } : { right: 60 }),
   };
 
   return (
     <div
       style={{
         ...coords,
-        width: 510,
+        width: 500,
         padding: "20px 24px",
         borderRadius: 18,
         backgroundColor: "rgba(7, 10, 17, 0.94)",
@@ -72,7 +77,8 @@ export const TextBlock: React.FC<TextBlockProps> = ({
         boxShadow: "0 24px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.14)",
         fontFamily: BODY_FONT,
         opacity,
-        transform: `translate3d(0, ${offsetY}px, 0)`,
+        filter: blurPx > 0.15 ? `blur(${blurPx.toFixed(2)}px)` : undefined,
+        transform: `translate3d(0, ${translateY}px, 0) scale(${scale})`,
         zIndex: 30,
       }}
     >

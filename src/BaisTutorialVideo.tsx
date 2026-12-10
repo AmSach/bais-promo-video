@@ -1,20 +1,20 @@
 import React from "react";
-import { AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { TransitionSeries, linearTiming } from "@remotion/transitions";
+import { AbsoluteFill, Easing, Img, interpolate, staticFile, useCurrentFrame } from "remotion";
+import { TransitionSeries, springTiming } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
 import { AuroraBg } from "./components/AuroraBg";
-import { Camera3D, DeviceFrame, focusCameraAt } from "./components/Camera3D";
+import { Camera3D, DeviceFrame } from "./components/Camera3D";
 import { FocusSpotlight } from "./components/FocusSpotlight";
 import { InteractiveCursor } from "./components/InteractiveCursor";
 import { TextBlock } from "./components/TextBlock";
-import { BODY_FONT, DISPLAY_FONT, MONO_FONT } from "./fonts";
+import { BODY_FONT, DISPLAY_FONT, MONO_FONT, SERIF_FONT } from "./fonts";
 
 export const VIDEO_WIDTH = 1920;
 export const VIDEO_HEIGHT = 1080;
 export const VIDEO_FPS = 60;
 
-const TRANSITION_FRAMES = 24;
+const TRANSITION_FRAMES = 26;
 const SCENE_DURATIONS = {
   opening: 360,
   briefAndWhatIf: 744,
@@ -31,6 +31,8 @@ export const TOTAL_DURATION_FRAMES =
   SCENE_DURATIONS.finale -
   4 * TRANSITION_FRAMES;
 
+const EASE_OUT_EXPO = Easing.bezier(0.16, 1, 0.3, 1);
+
 const shotStyle: React.CSSProperties = {
   width: "100%",
   height: "100%",
@@ -38,26 +40,144 @@ const shotStyle: React.CSSProperties = {
   display: "block",
 };
 
+interface StageShot {
+  readonly startFrame: number;
+  readonly src: string;
+}
+
+const BlurSwapStage: React.FC<{ readonly stages: readonly StageShot[] }> = ({ stages }) => {
+  const frame = useCurrentFrame();
+
+  let activeIdx = 0;
+  for (let i = 0; i < stages.length; i++) {
+    if (frame >= stages[i].startFrame) {
+      activeIdx = i;
+    }
+  }
+
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      {stages.map((stage, idx) => {
+        const isCurrent = idx === activeIdx;
+        const isPrevious = idx === activeIdx - 1;
+        const transitionStart = stages[activeIdx].startFrame;
+        const dt = frame - transitionStart;
+
+        if (!isCurrent && !(isPrevious && activeIdx > 0 && dt >= 0 && dt <= 10)) {
+          return null;
+        }
+
+        if (isPrevious && activeIdx > 0) {
+          const outT = interpolate(dt, [0, 9], [0, 1], {
+            extrapolateLeft: "clamp",
+            extrapolateRight: "clamp",
+          });
+          return (
+            <Img
+              key={stage.src + idx}
+              src={staticFile(stage.src)}
+              style={{
+                ...shotStyle,
+                position: "absolute",
+                inset: 0,
+                opacity: 1 - outT,
+                filter: outT > 0.02 ? `blur(${(outT * 6).toFixed(2)}px)` : undefined,
+              }}
+            />
+          );
+        }
+
+        const inT =
+          activeIdx === 0
+            ? 1
+            : interpolate(dt, [0, 10], [0, 1], {
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+                easing: EASE_OUT_EXPO,
+              });
+        const settleScale =
+          activeIdx === 0
+            ? 1
+            : interpolate(dt, [0, 16], [1.022, 1], {
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+                easing: EASE_OUT_EXPO,
+              });
+        const blurPx = (1 - inT) * 5;
+
+        return (
+          <Img
+            key={stage.src + idx}
+            src={staticFile(stage.src)}
+            style={{
+              ...shotStyle,
+              position: "absolute",
+              inset: 0,
+              opacity: inT,
+              filter: blurPx > 0.15 ? `blur(${blurPx.toFixed(2)}px)` : undefined,
+              transform: `scale(${settleScale})`,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+const WordBlurLine: React.FC<{
+  readonly text: string;
+  readonly startFrame: number;
+  readonly stepFrames?: number;
+  readonly style?: React.CSSProperties;
+}> = ({ text, startFrame, stepFrames = 4, style }) => {
+  const frame = useCurrentFrame();
+  const words = text.split(" ");
+
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "0 18px", ...style }}>
+      {words.map((word, idx) => {
+        const wStart = startFrame + idx * stepFrames;
+        const p = interpolate(frame, [wStart, wStart + 16], [0, 1], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+          easing: EASE_OUT_EXPO,
+        });
+        const blurPx = (1 - p) * 8;
+        return (
+          <span
+            key={`${word}-${idx}`}
+            style={{
+              display: "inline-block",
+              opacity: p,
+              filter: blurPx > 0.15 ? `blur(${blurPx.toFixed(2)}px)` : undefined,
+              transform: `translate3d(0, ${interpolate(p, [0, 1], [14, 0])}px, 0)`,
+            }}
+          >
+            {word}
+          </span>
+        );
+      })}
+    </div>
+  );
+};
+
 const OpeningScene: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
 
-  const line1Spring = spring({ frame: frame - 10, fps, config: { damping: 22, stiffness: 115 } });
-  const line2Spring = spring({ frame: frame - 55, fps, config: { damping: 22, stiffness: 115 } });
-  const brandSpring = spring({ frame: frame - 135, fps, config: { damping: 18, stiffness: 100 } });
-
-  const zoomOutScale = interpolate(frame, [135, 345], [1.05, 0.96], {
+  const phase1Out = interpolate(frame, [110, 128], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
+    easing: Easing.bezier(0.32, 0, 0.67, 0),
   });
-
-  const phase1Opacity = interpolate(frame, [105, 135], [1, 0], {
+  const phase2In = interpolate(frame, [128, 156], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
+    easing: EASE_OUT_EXPO,
   });
-  const phase2Opacity = interpolate(frame, [135, 165], [0, 1], {
+  const phase2Scale = interpolate(frame, [128, 350], [1.04, 0.98], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
+    output: "perceptual-scale",
   });
 
   return (
@@ -67,36 +187,45 @@ const OpeningScene: React.FC = () => {
         style={{
           alignItems: "center",
           justifyContent: "center",
-          fontFamily: DISPLAY_FONT,
           textAlign: "center",
           padding: "0 120px",
-          opacity: phase1Opacity,
+          opacity: phase1Out,
+          filter: phase1Out < 0.99 ? `blur(${((1 - phase1Out) * 6).toFixed(2)}px)` : undefined,
         }}
       >
-        <div
+        <WordBlurLine
+          text="B2B sales is not a simple funnel."
+          startFrame={10}
+          stepFrames={4}
           style={{
-            fontSize: 70,
-            fontWeight: 700,
+            fontFamily: DISPLAY_FONT,
+            fontSize: 68,
+            fontWeight: 600,
             letterSpacing: "-0.03em",
             lineHeight: 1.12,
             color: "#f8fafc",
-            transform: `translate3d(0, ${interpolate(line1Spring, [0, 1], [34, 0])}px, 0)`,
-            opacity: interpolate(frame, [10, 30], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
           }}
-        >
-          B2B sales is not a simple funnel.
-        </div>
+        />
         <div
           style={{
-            marginTop: 20,
-            fontSize: 58,
-            fontWeight: 600,
-            letterSpacing: "-0.025em",
+            marginTop: 18,
+            fontFamily: SERIF_FONT,
+            fontStyle: "italic",
+            fontSize: 74,
+            fontWeight: 400,
+            letterSpacing: "-0.01em",
             background: "linear-gradient(90deg, #34d399, #22d3ee, #818cf8)",
             WebkitBackgroundClip: "text",
             WebkitTextFillColor: "transparent",
-            transform: `translate3d(0, ${interpolate(line2Spring, [0, 1], [30, 0])}px, 0)`,
-            opacity: interpolate(frame, [55, 80], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
+            opacity: interpolate(frame, [52, 74], [0, 1], {
+              extrapolateLeft: "clamp",
+              extrapolateRight: "clamp",
+              easing: EASE_OUT_EXPO,
+            }),
+            filter: `blur(${interpolate(frame, [52, 74], [8, 0], {
+              extrapolateLeft: "clamp",
+              extrapolateRight: "clamp",
+            }).toFixed(2)}px)`,
           }}
         >
           It is a multiplayer game.
@@ -108,57 +237,61 @@ const OpeningScene: React.FC = () => {
           alignItems: "center",
           justifyContent: "center",
           textAlign: "center",
-          opacity: phase2Opacity,
-          transform: `scale(${zoomOutScale})`,
+          opacity: phase2In,
+          transform: `scale(${phase2Scale})`,
         }}
       >
         <div
           style={{
             display: "inline-flex",
             alignItems: "center",
-            gap: 12,
-            padding: "10px 22px",
+            gap: 10,
+            padding: "9px 20px",
             borderRadius: 999,
             border: "1px solid rgba(52, 211, 153, 0.45)",
             backgroundColor: "rgba(52, 211, 153, 0.12)",
             color: "#34d399",
             fontFamily: MONO_FONT,
-            fontSize: 16,
+            fontSize: 15,
             fontWeight: 700,
             letterSpacing: "0.08em",
             textTransform: "uppercase",
-            marginBottom: 24,
-            transform: `translate3d(0, ${interpolate(brandSpring, [0, 1], [28, 0])}px, 0)`,
+            marginBottom: 22,
           }}
         >
-          <span style={{ width: 9, height: 9, borderRadius: "50%", backgroundColor: "#34d399" }} />
+          <span style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: "#34d399" }} />
           Interactive Walkthrough
         </div>
-        <div
+        <WordBlurLine
+          text="Meet BAIS Studio"
+          startFrame={136}
+          stepFrames={5}
           style={{
             fontFamily: DISPLAY_FONT,
             fontSize: 96,
             fontWeight: 700,
-            letterSpacing: "-0.04em",
-            lineHeight: 1.04,
+            letterSpacing: "-0.035em",
+            lineHeight: 1.05,
             color: "#f8fafc",
-            transform: `translate3d(0, ${interpolate(brandSpring, [0, 1], [32, 0])}px, 0)`,
           }}
-        >
-          Meet BAIS Studio
-        </div>
+        />
         <div
           style={{
             marginTop: 22,
             fontFamily: BODY_FONT,
-            fontSize: 28,
+            fontSize: 27,
             fontWeight: 500,
             color: "#94a3b8",
-            maxWidth: 940,
-            lineHeight: 1.45,
+            maxWidth: 920,
+            lineHeight: 1.48,
+            opacity: interpolate(frame, [158, 184], [0, 1], {
+              extrapolateLeft: "clamp",
+              extrapolateRight: "clamp",
+              easing: EASE_OUT_EXPO,
+            }),
           }}
         >
-          Spot missing decision-makers, catch buyer burnout early, clean messy CSVs, and click to test common sense live.
+          Spot missing decision-makers, catch buyer burnout early, clean messy CSVs, and verify every recommendation.
         </div>
       </AbsoluteFill>
     </AbsoluteFill>
@@ -173,26 +306,29 @@ const DealBriefAndWhatIfScene: React.FC = () => {
     <AbsoluteFill>
       <AuroraBg accentHue={isAfterClick ? "amber" : "emerald"} />
       <Camera3D
+        clickFrames={[390]}
         keyframes={[
-          { frame: 0, x: 90, y: 40, z: -180, rotateX: 9, rotateY: -12, rotateZ: -1, scale: 0.92 },
-          focusCameraAt(65, 57.34, 23.0, 1.78, 3, -4, 0, -50, 20),
-          focusCameraAt(210, 57.34, 23.0, 1.78, 3, -3, 0, -50, 20),
-          focusCameraAt(310, 51.0, 46.5, 1.44, 4, 3, 0, 0, 0),
-          focusCameraAt(390, 51.0, 46.5, 1.44, 4, 3, 0, 0, 0),
-          focusCameraAt(465, 57.34, 72.0, 1.82, 2, 4, 0, -110, 15),
-          focusCameraAt(710, 57.34, 72.0, 1.82, 2, 3, 0, -110, 15),
+          { frame: 0, cx: 50, cy: 48, scale: 0.94, rotateX: 8, rotateY: -10, rotateZ: -1 },
+          { frame: 65, cx: 57.34, cy: 23.0, scale: 1.76, rotateX: 3, rotateY: -4, offsetX: -50, offsetY: 20 },
+          { frame: 215, cx: 57.34, cy: 23.0, scale: 1.84, rotateX: 2.5, rotateY: -2, offsetX: -50, offsetY: 20 },
+          { frame: 310, cx: 51.0, cy: 46.5, scale: 1.44, rotateX: 4, rotateY: 3 },
+          { frame: 390, cx: 51.0, cy: 46.5, scale: 1.48, rotateX: 3.5, rotateY: 2.5 },
+          { frame: 470, cx: 57.34, cy: 72.0, scale: 1.78, rotateX: 2, rotateY: 4, offsetX: -110, offsetY: 15 },
+          { frame: 720, cx: 57.34, cy: 72.0, scale: 1.86, rotateX: 1.5, rotateY: 2, offsetX: -110, offsetY: 15 },
         ]}
       >
         <DeviceFrame title={isAfterClick ? "BAIS Studio - What-If Simulation" : "BAIS Studio - Tab 1: Deal Brief"}>
-          <Img
-            src={staticFile(isAfterClick ? "shots/02_whatif_spam.png" : "shots/01_deal_brief.png")}
-            style={shotStyle}
+          <BlurSwapStage
+            stages={[
+              { startFrame: 0, src: "shots/01_deal_brief.png" },
+              { startFrame: 390, src: "shots/02_whatif_spam.png" },
+            ]}
           />
           <FocusSpotlight
             targets={[
               {
                 startFrame: 50,
-                endFrame: 215,
+                endFrame: 220,
                 left: 33.4,
                 top: 8.0,
                 width: 47.8,
@@ -223,11 +359,11 @@ const DealBriefAndWhatIfScene: React.FC = () => {
             ]}
           />
           <InteractiveCursor
-            visibleFrom={220}
+            visibleFrom={205}
             visibleUntil={435}
             waypoints={[
-              { frame: 220, x: 68, y: 20 },
-              { frame: 350, x: 50.26, y: 46.66 },
+              { frame: 205, x: 104, y: 24 },
+              { frame: 350, x: 50.26, y: 46.66, arc: -8 },
               { frame: 410, x: 50.26, y: 46.66 },
             ]}
             clicks={[{ frame: 390, color: "#fbbf24" }]}
@@ -241,7 +377,7 @@ const DealBriefAndWhatIfScene: React.FC = () => {
         body="Reads the thread in 251 ms across Enrich -> A1 -> A2 -> A3, catching Jordan (CISO) and Dana (CFO) missing."
         position="bottom-left"
         startFrame={35}
-        endFrame={220}
+        endFrame={225}
         tone="emerald"
       />
       <TextBlock
@@ -259,31 +395,32 @@ const DealBriefAndWhatIfScene: React.FC = () => {
 
 const MessyCsvScene: React.FC = () => {
   const frame = useCurrentFrame();
-  const isCustomTab = frame >= 125;
   const isCsvScored = frame >= 315;
-  const shotPath = !isCustomTab
-    ? "shots/01_deal_brief.png"
-    : !isCsvScored
-      ? "shots/03a_csv_before.png"
-      : "shots/03_custom_csv_xray.png";
 
   return (
     <AbsoluteFill>
       <AuroraBg accentHue={isCsvScored ? "emerald" : "indigo"} />
       <Camera3D
+        clickFrames={[125, 315]}
         keyframes={[
-          { frame: 0, x: 0, y: 80, z: -120, rotateX: 5, rotateY: -6, rotateZ: 0, scale: 1.15 },
-          focusCameraAt(75, 45.08, 12.0, 1.56, 4, -5, 0, 0, 0),
-          focusCameraAt(210, 32.0, 47.0, 1.46, 3, -6, 0, -40, 0),
-          focusCameraAt(315, 32.0, 47.0, 1.46, 3, -6, 0, -40, 0),
-          focusCameraAt(405, 66.25, 34.02, 2.02, 3, 5, 0, -150, 0),
-          focusCameraAt(535, 66.25, 34.02, 2.02, 3, 4, 0, -150, 0),
-          focusCameraAt(615, 66.25, 61.92, 2.08, 2, -4, 0, -150, 0),
-          focusCameraAt(725, 66.25, 61.92, 2.08, 2, -3, 0, -150, 0),
+          { frame: 0, cx: 50, cy: 20, scale: 1.15, rotateX: 5, rotateY: -6 },
+          { frame: 75, cx: 45.08, cy: 12.0, scale: 1.56, rotateX: 4, rotateY: -5 },
+          { frame: 210, cx: 32.0, cy: 47.0, scale: 1.46, rotateX: 3, rotateY: -6, offsetX: -40 },
+          { frame: 315, cx: 32.0, cy: 47.0, scale: 1.50, rotateX: 3, rotateY: -5, offsetX: -40 },
+          { frame: 405, cx: 66.25, cy: 34.02, scale: 1.98, rotateX: 3, rotateY: 5, offsetX: -150 },
+          { frame: 535, cx: 66.25, cy: 34.02, scale: 2.06, rotateX: 2.5, rotateY: 3.5, offsetX: -150 },
+          { frame: 615, cx: 66.25, cy: 61.92, scale: 2.04, rotateX: 2, rotateY: -4, offsetX: -150 },
+          { frame: 725, cx: 66.25, cy: 61.92, scale: 2.12, rotateX: 1.5, rotateY: -2, offsetX: -150 },
         ]}
       >
         <DeviceFrame title="BAIS Studio - Tab 2: Custom & Messy CSV X-Ray">
-          <Img src={staticFile(shotPath)} style={shotStyle} />
+          <BlurSwapStage
+            stages={[
+              { startFrame: 0, src: "shots/01_deal_brief.png" },
+              { startFrame: 125, src: "shots/03a_csv_before.png" },
+              { startFrame: 315, src: "shots/03_custom_csv_xray.png" },
+            ]}
+          />
           <FocusSpotlight
             targets={[
               {
@@ -329,13 +466,13 @@ const MessyCsvScene: React.FC = () => {
             ]}
           />
           <InteractiveCursor
-            visibleFrom={15}
+            visibleFrom={8}
             visibleUntil={365}
             waypoints={[
-              { frame: 15, x: 39.02, y: 12.0 },
-              { frame: 90, x: 45.08, y: 3.15 },
+              { frame: 8, x: -6, y: 18 },
+              { frame: 90, x: 45.08, y: 3.15, arc: -4 },
               { frame: 140, x: 45.08, y: 3.15 },
-              { frame: 270, x: 25.43, y: 59.06 },
+              { frame: 270, x: 25.43, y: 59.06, arc: 8 },
               { frame: 335, x: 25.43, y: 59.06 },
             ]}
             clicks={[
@@ -379,32 +516,32 @@ const MessyCsvScene: React.FC = () => {
 
 const QualityAndSelfTestScene: React.FC = () => {
   const frame = useCurrentFrame();
-  const tabState =
-    frame < 75
-      ? "shots/03_custom_csv_xray.png"
-      : frame < 355
-        ? "shots/04_quality_proof.png"
-        : frame < 505
-          ? "shots/05_selftest_grid.png"
-          : "shots/06_selftest_passed.png";
 
   return (
     <AbsoluteFill>
       <AuroraBg accentHue={frame >= 355 && frame < 505 ? "indigo" : "emerald"} />
       <Camera3D
+        clickFrames={[75, 355, 505]}
         keyframes={[
-          focusCameraAt(0, 51.98, 12.0, 1.48, 4, -5, 0, 0, 0),
-          focusCameraAt(125, 50.0, 48.0, 1.54, 3, 0, 0, 0, -20),
-          focusCameraAt(275, 50.0, 48.0, 1.54, 3, 0, 0, 0, -20),
-          focusCameraAt(345, 64.55, 14.0, 1.48, 4, 4, 0, 0, 0),
-          focusCameraAt(435, 62.0, 28.0, 1.82, 3, 4, 0, -80, 15),
-          focusCameraAt(505, 62.0, 28.0, 1.82, 3, 4, 0, -80, 15),
-          focusCameraAt(565, 57.34, 14.5, 1.92, 2, -4, 0, 0, 35),
-          focusCameraAt(725, 57.34, 14.5, 1.92, 2, -3, 0, 0, 35),
+          { frame: 0, cx: 51.98, cy: 12.0, scale: 1.48, rotateX: 4, rotateY: -5 },
+          { frame: 125, cx: 50.0, cy: 48.0, scale: 1.52, rotateX: 3, rotateY: 0, offsetY: -20 },
+          { frame: 275, cx: 50.0, cy: 48.0, scale: 1.58, rotateX: 2.5, rotateY: 0, offsetY: -20 },
+          { frame: 345, cx: 64.55, cy: 14.0, scale: 1.48, rotateX: 4, rotateY: 4 },
+          { frame: 435, cx: 62.0, cy: 28.0, scale: 1.80, rotateX: 3, rotateY: 4, offsetX: -80, offsetY: 15 },
+          { frame: 505, cx: 62.0, cy: 28.0, scale: 1.86, rotateX: 2.5, rotateY: 3, offsetX: -80, offsetY: 15 },
+          { frame: 565, cx: 57.34, cy: 14.5, scale: 1.90, rotateX: 2, rotateY: -4, offsetY: 35 },
+          { frame: 725, cx: 57.34, cy: 14.5, scale: 1.98, rotateX: 1.5, rotateY: -2, offsetY: 35 },
         ]}
       >
         <DeviceFrame title="BAIS Studio - Quality & Self-Test Verification">
-          <Img src={staticFile(tabState)} style={shotStyle} />
+          <BlurSwapStage
+            stages={[
+              { startFrame: 0, src: "shots/03_custom_csv_xray.png" },
+              { startFrame: 75, src: "shots/04_quality_proof.png" },
+              { startFrame: 355, src: "shots/05_selftest_grid.png" },
+              { startFrame: 505, src: "shots/06_selftest_passed.png" },
+            ]}
+          />
           <FocusSpotlight
             targets={[
               {
@@ -460,16 +597,16 @@ const QualityAndSelfTestScene: React.FC = () => {
             ]}
           />
           <InteractiveCursor
-            visibleFrom={10}
+            visibleFrom={6}
             visibleUntil={545}
             waypoints={[
-              { frame: 10, x: 45.08, y: 12.0 },
-              { frame: 55, x: 51.98, y: 3.15 },
+              { frame: 6, x: -6, y: 15 },
+              { frame: 55, x: 51.98, y: 3.15, arc: -4 },
               { frame: 110, x: 51.98, y: 3.15 },
-              { frame: 295, x: 58.0, y: 14.0 },
-              { frame: 335, x: 64.55, y: 3.15 },
+              { frame: 295, x: 58.0, y: 14.0, arc: 5 },
+              { frame: 335, x: 64.55, y: 3.15, arc: -3 },
               { frame: 375, x: 64.55, y: 3.15 },
-              { frame: 465, x: 54.36, y: 33.43 },
+              { frame: 465, x: 54.36, y: 33.43, arc: 7 },
               { frame: 525, x: 54.36, y: 33.43 },
             ]}
             clicks={[
@@ -514,20 +651,21 @@ const QualityAndSelfTestScene: React.FC = () => {
 
 const PullAwayFinaleScene: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
 
   const pullProgress = interpolate(frame, [0, 210], [0.68, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
+    easing: EASE_OUT_EXPO,
   });
-  const titleSpring = spring({ frame: frame - 220, fps, config: { damping: 20, stiffness: 95 } });
-  const titleOpacity = interpolate(frame, [210, 255], [0, 1], {
+  const titleIn = interpolate(frame, [215, 255], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
+    easing: EASE_OUT_EXPO,
   });
-  const cardsDim = interpolate(frame, [220, 300], [1, 0.34], {
+  const cardsDim = interpolate(frame, [215, 295], [1, 0.34], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
+    easing: Easing.bezier(0.45, 0, 0.55, 1),
   });
 
   const deckCards = [
@@ -542,9 +680,9 @@ const PullAwayFinaleScene: React.FC = () => {
       <AuroraBg accentHue="emerald" />
       <Camera3D
         keyframes={[
-          { frame: 0, x: 200, y: -20, z: 380, rotateX: 2, rotateY: -5, rotateZ: 0, scale: 1.48 },
-          { frame: 220, x: 0, y: 35, z: -220, rotateX: 11, rotateY: 0, rotateZ: 0, scale: 0.78 },
-          { frame: 410, x: 0, y: 105, z: -380, rotateX: 15, rotateY: 0, rotateZ: 0, scale: 0.72 },
+          { frame: 0, cx: 56, cy: 48, scale: 1.48, rotateX: 2, rotateY: -5 },
+          { frame: 220, cx: 50, cy: 50, scale: 0.78, rotateX: 11, rotateY: 0, offsetY: 35 },
+          { frame: 410, cx: 50, cy: 50, scale: 0.72, rotateX: 15, rotateY: 0, offsetY: 95 },
         ]}
       >
         <div
@@ -581,8 +719,9 @@ const PullAwayFinaleScene: React.FC = () => {
           alignItems: "center",
           justifyContent: "center",
           textAlign: "center",
-          opacity: titleOpacity,
-          transform: `translate3d(0, ${interpolate(titleSpring, [0, 1], [35, -30])}px, 0)`,
+          opacity: titleIn,
+          filter: titleIn < 0.99 ? `blur(${((1 - titleIn) * 6).toFixed(2)}px)` : undefined,
+          transform: `translate3d(0, ${interpolate(titleIn, [0, 1], [24, -28])}px, 0)`,
           pointerEvents: "none",
         }}
       >
@@ -590,7 +729,7 @@ const PullAwayFinaleScene: React.FC = () => {
           style={{
             padding: "36px 56px",
             borderRadius: 28,
-            backgroundColor: "rgba(5, 7, 13, 0.84)",
+            backgroundColor: "rgba(5, 7, 13, 0.86)",
             backdropFilter: "blur(24px)",
             WebkitBackdropFilter: "blur(24px)",
             border: "1px solid rgba(255, 255, 255, 0.16)",
@@ -611,10 +750,11 @@ const PullAwayFinaleScene: React.FC = () => {
           </div>
           <div
             style={{
-              marginTop: 16,
-              fontFamily: BODY_FONT,
-              fontSize: 28,
-              fontWeight: 600,
+              marginTop: 14,
+              fontFamily: SERIF_FONT,
+              fontStyle: "italic",
+              fontSize: 38,
+              fontWeight: 400,
               background: "linear-gradient(90deg, #34d399, #22d3ee, #818cf8)",
               WebkitBackgroundClip: "text",
               WebkitTextFillColor: "transparent",
@@ -646,28 +786,32 @@ export const BaisTutorialVideo: React.FC = () => {
       </TransitionSeries.Sequence>
       <TransitionSeries.Transition
         presentation={fade()}
-        timing={linearTiming({ durationInFrames: TRANSITION_FRAMES })}
+        timing={springTiming({ durationInFrames: TRANSITION_FRAMES, config: { damping: 200 } })}
+        motionBlur={{ shutterAngle: 180, samples: 16 }}
       />
       <TransitionSeries.Sequence durationInFrames={SCENE_DURATIONS.briefAndWhatIf}>
         <DealBriefAndWhatIfScene />
       </TransitionSeries.Sequence>
       <TransitionSeries.Transition
         presentation={slide({ direction: "from-right" })}
-        timing={linearTiming({ durationInFrames: TRANSITION_FRAMES })}
+        timing={springTiming({ durationInFrames: TRANSITION_FRAMES, config: { damping: 200 } })}
+        motionBlur={{ shutterAngle: 180, samples: 16 }}
       />
       <TransitionSeries.Sequence durationInFrames={SCENE_DURATIONS.messyCsv}>
         <MessyCsvScene />
       </TransitionSeries.Sequence>
       <TransitionSeries.Transition
         presentation={slide({ direction: "from-right" })}
-        timing={linearTiming({ durationInFrames: TRANSITION_FRAMES })}
+        timing={springTiming({ durationInFrames: TRANSITION_FRAMES, config: { damping: 200 } })}
+        motionBlur={{ shutterAngle: 180, samples: 16 }}
       />
       <TransitionSeries.Sequence durationInFrames={SCENE_DURATIONS.qualityAndSelfTest}>
         <QualityAndSelfTestScene />
       </TransitionSeries.Sequence>
       <TransitionSeries.Transition
         presentation={fade()}
-        timing={linearTiming({ durationInFrames: TRANSITION_FRAMES })}
+        timing={springTiming({ durationInFrames: TRANSITION_FRAMES, config: { damping: 200 } })}
+        motionBlur={{ shutterAngle: 180, samples: 16 }}
       />
       <TransitionSeries.Sequence durationInFrames={SCENE_DURATIONS.finale}>
         <PullAwayFinaleScene />

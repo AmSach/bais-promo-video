@@ -5,6 +5,7 @@ export interface CursorWaypoint {
   readonly frame: number;
   readonly x: number;
   readonly y: number;
+  readonly arc?: number;
 }
 
 export interface CursorClick {
@@ -19,6 +20,8 @@ export interface InteractiveCursorProps {
   readonly visibleUntil?: number;
 }
 
+const EASE_CURSOR = Easing.bezier(0.22, 1, 0.36, 1);
+
 export const InteractiveCursor: React.FC<InteractiveCursorProps> = ({
   waypoints,
   clicks = [],
@@ -30,33 +33,36 @@ export const InteractiveCursor: React.FC<InteractiveCursorProps> = ({
     return null;
   }
 
-  const frames = waypoints.map((wp) => wp.frame);
-  const xs = waypoints.map((wp) => wp.x);
-  const ys = waypoints.map((wp) => wp.y);
+  let xPct = waypoints[0].x;
+  let yPct = waypoints[0].y;
 
-  const xPct =
-    waypoints.length === 1
-      ? xs[0]
-      : interpolate(frame, frames, xs, {
+  if (frame >= waypoints[waypoints.length - 1].frame) {
+    xPct = waypoints[waypoints.length - 1].x;
+    yPct = waypoints[waypoints.length - 1].y;
+  } else {
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const a = waypoints[i];
+      const b = waypoints[i + 1];
+      if (frame >= a.frame && frame <= b.frame) {
+        const t = interpolate(frame, [a.frame, b.frame], [0, 1], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
-          easing: Easing.bezier(0.25, 1, 0.5, 1),
+          easing: EASE_CURSOR,
         });
+        const arcLift = b.arc ?? 0;
+        const bow = Math.sin(t * Math.PI) * arcLift;
+        xPct = a.x + (b.x - a.x) * t;
+        yPct = a.y + (b.y - a.y) * t + bow;
+        break;
+      }
+    }
+  }
 
-  const yPct =
-    waypoints.length === 1
-      ? ys[0]
-      : interpolate(frame, frames, ys, {
-          extrapolateLeft: "clamp",
-          extrapolateRight: "clamp",
-          easing: Easing.bezier(0.25, 1, 0.5, 1),
-        });
-
-  const enterOpacity = interpolate(frame, [visibleFrom, visibleFrom + 12], [0, 1], {
+  const enterOpacity = interpolate(frame, [visibleFrom, visibleFrom + 10], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const exitOpacity = interpolate(frame, [visibleUntil - 12, visibleUntil], [1, 0], {
+  const exitOpacity = interpolate(frame, [visibleUntil - 10, visibleUntil], [1, 0], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -68,10 +74,11 @@ export const InteractiveCursor: React.FC<InteractiveCursorProps> = ({
   let pressScale = 1;
   for (const click of clicks) {
     const dt = frame - click.frame;
-    if (dt >= -4 && dt <= 16) {
-      const s = interpolate(dt, [-4, 0, 5, 14], [1, 0.78, 1.06, 1], {
+    if (dt >= -5 && dt <= 16) {
+      const s = interpolate(dt, [-5, 0, 5, 16], [1, 0.76, 1.08, 1], {
         extrapolateLeft: "clamp",
         extrapolateRight: "clamp",
+        easing: Easing.bezier(0.16, 1, 0.3, 1),
       });
       pressScale = Math.min(pressScale, s);
     }
@@ -90,25 +97,25 @@ export const InteractiveCursor: React.FC<InteractiveCursorProps> = ({
     >
       {clicks.map((click) => {
         const dt = frame - click.frame;
-        if (dt < 0 || dt > 34) {
+        if (dt < 0 || dt > 30) {
           return null;
         }
         const ringColor = click.color ?? "#34d399";
-        const r1 = interpolate(dt, [0, 32], [6, 78], {
+        const r1 = interpolate(dt, [0, 28], [8, 92], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
-          easing: Easing.out(Easing.cubic),
+          easing: Easing.bezier(0.16, 1, 0.3, 1),
         });
-        const o1 = interpolate(dt, [0, 6, 32], [0.95, 0.8, 0], {
+        const o1 = interpolate(dt, [0, 5, 28], [0.95, 0.8, 0], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
         });
-        const r2 = interpolate(dt, [4, 34], [4, 52], {
+        const r2 = interpolate(dt, [3, 30], [6, 58], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
-          easing: Easing.out(Easing.cubic),
+          easing: Easing.bezier(0.16, 1, 0.3, 1),
         });
-        const o2 = interpolate(dt, [4, 10, 34], [0, 0.75, 0], {
+        const o2 = interpolate(dt, [3, 8, 30], [0, 0.75, 0], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
         });
@@ -123,7 +130,7 @@ export const InteractiveCursor: React.FC<InteractiveCursorProps> = ({
                 height: r1,
                 borderRadius: "50%",
                 border: `2.5px solid ${ringColor}`,
-                backgroundColor: `${ringColor}22`,
+                backgroundColor: `${ringColor}24`,
                 opacity: o1,
               }}
             />
@@ -135,7 +142,7 @@ export const InteractiveCursor: React.FC<InteractiveCursorProps> = ({
                 width: r2,
                 height: r2,
                 borderRadius: "50%",
-                border: `2px solid #ffffff`,
+                border: "2px solid #ffffff",
                 opacity: o2,
               }}
             />
@@ -143,15 +150,15 @@ export const InteractiveCursor: React.FC<InteractiveCursorProps> = ({
         );
       })}
 
-      {/* High-contrast pointer arrow anchored cleanly at tip (0,0) */}
+      {/* 52px high-contrast studio pointer */}
       <svg
-        width="34"
-        height="34"
+        width="52"
+        height="52"
         viewBox="0 0 28 28"
         style={{
-          transform: `translate(-3px, -2px) scale(${pressScale})`,
-          transformOrigin: "3px 2px",
-          filter: "drop-shadow(0 6px 14px rgba(0, 0, 0, 0.75))",
+          transform: `translate(-4px, -3px) scale(${pressScale})`,
+          transformOrigin: "4px 3px",
+          filter: "drop-shadow(0 8px 18px rgba(0, 0, 0, 0.78))",
         }}
       >
         <path
